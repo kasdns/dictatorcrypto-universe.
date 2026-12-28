@@ -18,15 +18,42 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - uses: actions/configure-pages@v5
 
-      - name: Unpack website
+      - name: Unpack newest complete website pair
+        shell: bash
         run: |
+          set -euo pipefail
+          shopt -s nullglob
+          best=-1
+          chosen_core=""
+          chosen_images=""
+          for core in DC_V105_Pages_Core*.zip; do
+            suffix="${core#DC_V105_Pages_Core}"
+            images="DC_V105_Pages_Images${suffix}"
+            [[ -f "$images" ]] || continue
+            ct=$(git log -1 --format=%ct -- "$core")
+            it=$(git log -1 --format=%ct -- "$images")
+            [[ -n "$ct" && -n "$it" ]] || continue
+            score=$(( ct < it ? ct : it ))
+            if (( score > best )); then
+              best=$score
+              chosen_core="$core"
+              chosen_images="$images"
+            fi
+          done
+          test -n "$chosen_core"
+          echo "Deploying $chosen_core and $chosen_images"
           mkdir -p _site
-          unzip -q DC_V105_Pages_Core.zip -d _site
-          unzip -q DC_V105_Pages_Images.zip -d _site
+          unzip -q "$chosen_core" -d _site
+          unzip -q "$chosen_images" -d _site
           test -f _site/index.html
+          test -f _site/assets/core/genesis-auth.js
+          test -f _site/assets/galaxy/payload.js
+          test -f _site/assets/ecosystem/payload.js
           touch _site/.nojekyll
 
       - uses: actions/upload-pages-artifact@v4
